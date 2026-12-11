@@ -37,7 +37,7 @@ const _set_up = async () => {
   await tlds.ready // @haraka/tld loads its PSL asynchronously
 
   plugin = makePlugin('greylist', { register: false })
-  plugin.config.root_path = path.resolve(import.meta.dirname, '../../config')
+  plugin.config.root_path = path.resolve(import.meta.dirname, '../config')
   plugin.register()
 
   if (!sharedDb) {
@@ -103,6 +103,20 @@ describe('greylist', () => {
       assert.equal(plugin.domain_in_list('missing', 'x.com'), false)
     })
 
+    it('domain_in_list requires a label boundary', () => {
+      assert.equal(plugin.domain_in_list('dyndom', 'evilsgvps.net'), false)
+      assert.equal(plugin.domain_in_list('dyndom', 'mail.evilsgvps.net'), false)
+    })
+
+    it('domain_in_list does not match a longer entry', () => {
+      plugin.list.dyndom = ['xsgvps.net']
+      assert.equal(plugin.domain_in_list('dyndom', 'sgvps.net'), false)
+    })
+
+    it('domain_in_list is case insensitive', () => {
+      assert.ok(plugin.domain_in_list('dyndom', 'Mail.SGVPS.net'))
+    })
+
     it('check_rdns_for_special_cases flags dynamic domains', () => {
       const r = plugin.check_rdns_for_special_cases('test.sgvps.net')
       assert.equal(r.type, 'dynamic')
@@ -134,6 +148,10 @@ describe('greylist', () => {
       )
       assert.equal(plugin.craft_grey_key(c, false), 'grey:example.com:<>')
       assert.equal(plugin.craft_white_key(c), 'white:example.com')
+    })
+
+    it('craft_white_key is null without a hostid', () => {
+      assert.equal(plugin.craft_white_key({}), null)
     })
 
     it('craft_grey_key disambiguates tuples whose components contain the delimiter', () => {
@@ -313,12 +331,29 @@ describe('greylist', () => {
         created: 1,
         tried: 4,
       })
-      assert.equal(res, 1)
+      assert.equal(res.first_connect, 1)
+      assert.equal(res.tried_when_greylisted, 4)
       assert.ok(await has('white:example.com'))
+    })
+
+    it('promote_to_white writes nothing without a hostid', async () => {
+      assert.equal(
+        await plugin.promote_to_white({}, { created: 1, tried: 4 }),
+        undefined,
+      )
+      assert.ok(!(await has('white:null')))
     })
 
     it('check_and_update_white: false when no record', async () => {
       assert.equal(await plugin.check_and_update_white(makeConn()), false)
+    })
+
+    it('check_and_update_white: false without a hostid', async () => {
+      await plugin.db.hSet('white:null', {
+        updated: String(Math.round(Date.now() / 1000)),
+        lifetime: '3024000',
+      })
+      assert.equal(await plugin.check_and_update_white({}), false)
     })
 
     it('check_and_update_white: race condition throws', async () => {
@@ -339,7 +374,11 @@ describe('greylist', () => {
         lifetime: '3024000',
       })
       const res = await plugin.check_and_update_white(makeConn())
-      assert.ok(Array.isArray(res))
+      assert.equal(res.lifetime, 3024000)
+      assert.equal(
+        Number((await plugin.db.hGetAll('white:example.com')).tried),
+        1,
+      )
     })
   })
 
@@ -369,7 +408,7 @@ describe('greylist', () => {
         tried: '2',
       })
       const res = await plugin.process_tuple(c, 's@a.com', 'r@b.com')
-      assert.equal(res, 1) // promote_to_white -> expire()
+      assert.equal(res.tried_when_greylisted, 2)
     })
   })
 
@@ -420,6 +459,7 @@ describe('greylist', () => {
         tried: '2',
       })
       assert.deepEqual(await run(c), [])
+      assert.deepEqual(c.transaction.results.get(plugin).pass, ['whitelisted'])
     })
 
     it('DENYSOFTs on backend failure', async () => {

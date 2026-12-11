@@ -8,7 +8,7 @@ const grey_key: string | null = greylist.craft_grey_key(
   'a@example.com',
   'b@example.net',
 )
-const white_key: string = greylist.craft_white_key({})
+const white_key: string | null = greylist.craft_white_key({})
 const record: Promise<Record<string, any> | null> =
   greylist.db_lookup('grey:example.com')
 

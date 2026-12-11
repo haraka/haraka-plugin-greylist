@@ -4,6 +4,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.0.1] - 2026-12-11
+
+- fix(dyndom): match whole labels only
+- fix(dyndom): match case-insensitively
+- fix: no white:null key without a hostid
+- fix: add pass whitelisted once on promotion
+- fix: results stats hold the white record
+- fix(README): drop the data hook claim
+- fix(test): load config from the repo
+- chore: remove unused retrieve_grey
+
 ### [2.0.0] - 2026-12-11
 
 - change: convert to ESM, require Node 24+
@@ -63,3 +74,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.2.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.2.0
 [1.2.1]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.2.1
 [2.0.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.0.0
+[2.0.1]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.0.1
