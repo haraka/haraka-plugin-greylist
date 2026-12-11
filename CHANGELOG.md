@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.0.0] - 2026-12-11
+
+- change: convert to ESM, require Node 24+
+- change: exports map; no deep imports
+- feat: .d.ts generated from JSDoc
+- dep: use the @haraka/* libraries
+- dep: haraka-plugin-redis 3
 - test: refactored against test-fixtures 1.7.0
 
 ### [1.2.1] - 2026-05-24
@@ -55,3 +62,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.1.2]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.1.2
 [1.2.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.2.0
 [1.2.1]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.2.1
+[2.0.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.0.0

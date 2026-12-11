@@ -1,20 +1,16 @@
 // Greylisting plugin for Haraka
 
-// node builtins
-const net = require('net')
-const util = require('util')
+import net from 'node:net'
+import util from 'node:util'
 
-// Haraka modules
-const DSN = require('haraka-dsn')
-const tlds = require('haraka-tld')
-const net_utils = require('haraka-net-utils')
-const { Address } = require('@haraka/email-address')
-
-// External NPM modules
-const ipaddr = require('ipaddr.js')
+import DSN from '@haraka/dsn'
+import { Address } from '@haraka/email-address'
+import * as net_utils from '@haraka/net-utils'
+import * as tlds from '@haraka/tld'
+import ipaddr from 'ipaddr.js'
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-exports.register = function () {
+export function register() {
   this.inherits('haraka-plugin-redis')
 
   this.load_config()
@@ -24,7 +20,7 @@ exports.register = function () {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-exports.load_config = function () {
+export function load_config() {
   this.cfg = this.config.get(
     'greylist.ini',
     {
@@ -39,8 +35,7 @@ exports.load_config = function () {
   this.load_config_lists()
 }
 
-// Load various configuration lists
-exports.load_config_lists = function () {
+export function load_config_lists() {
   this.whitelist = {}
   this.list = {}
 
@@ -99,14 +94,14 @@ exports.load_config_lists = function () {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-exports.shutdown = function () {
+export function shutdown() {
   if (this.db) this.db.quit()
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 // We check for IP and envelope whitelist
-exports.hook_mail = function (next, connection, params) {
+export function hook_mail(next, connection, params) {
   if (!connection.transaction) return next()
 
   const mail_from = params[0]
@@ -138,7 +133,7 @@ exports.hook_mail = function (next, connection, params) {
 }
 
 //
-exports.hook_rcpt_ok = async function (next, connection, rcpt) {
+export async function hook_rcpt_ok(next, connection, rcpt) {
   if (this.should_skip_check(connection)) return next()
   if (this.was_whitelisted_in_session(connection)) {
     this.logdebug(connection, 'host already whitelisted in this session')
@@ -222,7 +217,7 @@ exports.hook_rcpt_ok = async function (next, connection, rcpt) {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 // Main GL engine that accepts tuple and returns matched record or a rejection.
-exports.process_tuple = async function (connection, sender, rcpt) {
+export async function process_tuple(connection, sender, rcpt) {
   const key = this.craft_grey_key(connection, sender, rcpt)
   if (!key) return
 
@@ -250,7 +245,7 @@ exports.process_tuple = async function (connection, sender, rcpt) {
 }
 
 // Checks if host is _white_. Updates stats if so.
-exports.check_and_update_white = async function (connection) {
+export async function check_and_update_white(connection) {
   const key = this.craft_white_key(connection)
 
   const record = await this.db_lookup(key)
@@ -268,15 +263,21 @@ exports.check_and_update_white = async function (connection) {
   return false
 }
 
-// invokes next() depending on outcome param
-exports.invoke_outcome_cb = function (next, is_whitelisted) {
+/**
+ * @param {(code?: number, msg?: unknown) => void} next
+ * @param {boolean} is_whitelisted
+ */
+export function invoke_outcome_cb(next, is_whitelisted) {
   if (is_whitelisted) return next()
 
   next(DENYSOFT, DSN.sec_unauthorized(this.cfg.main.text || '', '451'))
 }
 
-// Should we skip greylisting invokation altogether?
-exports.should_skip_check = function (connection) {
+/**
+ * @param {any} connection
+ * @returns {boolean} greylisting does not apply to this transaction
+ */
+export function should_skip_check(connection) {
   if (!connection.transaction) return true
 
   const ctr = connection.transaction.results
@@ -311,13 +312,20 @@ exports.should_skip_check = function (connection) {
   return false
 }
 
-// Was whitelisted previously in this session
-exports.was_whitelisted_in_session = function (connection) {
+/**
+ * @param {any} connection
+ * @returns {boolean}
+ */
+export function was_whitelisted_in_session(connection) {
   if (!connection?.transaction?.results) return false
   return connection.transaction.results.has(this, 'pass', 'whitelisted')
 }
 
-exports.process_skip_rules = function (connection) {
+/**
+ * @param {any} connection
+ * @returns {string} the matched skip rule, or '' when none matched
+ */
+export function process_skip_rules(connection) {
   const cr = connection.results
 
   const skip_cfg = this.cfg.skip
@@ -351,10 +359,14 @@ function encode_component(s) {
   return String(s).replace(/%/g, '%25').replace(/:/g, '%3a')
 }
 
-// Build greylist DB key (originally, a "tuple") of supplied params.
-// When _to_ is false, we craft +sender+ key
-// When _to_ is String, we craft +rcpt+ key
-exports.craft_grey_key = function (connection, from, to) {
+/**
+ * Build the greylist DB key (originally, a "tuple").
+ * @param {any} connection
+ * @param {string | false} [from]
+ * @param {string} [to] omit for a sender key
+ * @returns {string | null} null when the connection has no hostid
+ */
+export function craft_grey_key(connection, from, to) {
   const crafted_host_id = this.craft_hostid(connection)
   if (!crafted_host_id) return null
 
@@ -365,13 +377,19 @@ exports.craft_grey_key = function (connection, from, to) {
   return key
 }
 
-// Build white DB key off supplied params.
-exports.craft_white_key = function (connection) {
+/**
+ * @param {any} connection
+ * @returns {string}
+ */
+export function craft_white_key(connection) {
   return `white:${encode_component(this.craft_hostid(connection))}`
 }
 
-// Return so-called +hostid+.
-exports.craft_hostid = function (connection) {
+/**
+ * @param {any} connection
+ * @returns {string | null} the rDNS-derived domain, else the remote IP
+ */
+export function craft_hostid(connection) {
   const { transaction, remote } = connection ?? {}
   if (!transaction || !remote) return null
 
@@ -451,7 +469,7 @@ exports.craft_hostid = function (connection) {
 
 // Retrieve _grey_ record
 // not implemented
-exports.retrieve_grey = async function (rcpt_key, sender_key) {
+export async function retrieve_grey(rcpt_key, sender_key) {
   const multi = this.db.multi()
 
   multi.hGetAll(rcpt_key)
@@ -468,7 +486,7 @@ exports.retrieve_grey = async function (rcpt_key, sender_key) {
 }
 
 // Update or create _grey_ record
-exports.update_grey = async function (key, create) {
+export async function update_grey(key, create) {
   const multi = this.db.multi()
 
   const ts_now = Math.round(Date.now() / 1000)
@@ -503,7 +521,7 @@ exports.update_grey = async function (key, create) {
 }
 
 // Promote _grey_ record to _white_.
-exports.promote_to_white = async function (connection, grey_rec) {
+export async function promote_to_white(connection, grey_rec) {
   const ts_now = Math.round(Date.now() / 1000)
   const white_ttl = this.cfg.period.white
 
@@ -532,7 +550,7 @@ exports.promote_to_white = async function (connection, grey_rec) {
 }
 
 // Update _white_ record
-exports.update_white_record = async function (key, record) {
+export async function update_white_record(key, record) {
   const multi = this.db.multi()
   const ts_now = Math.round(Date.now() / 1000)
 
@@ -555,7 +573,11 @@ exports.update_white_record = async function (key, record) {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-exports.db_lookup = async function (key) {
+/**
+ * @param {string} key
+ * @returns {Promise<Record<string, any> | null>}
+ */
+export async function db_lookup(key) {
   const numVals = [
     'created',
     'updated',
@@ -587,7 +609,12 @@ exports.db_lookup = async function (key) {
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-exports.addr_in_list = function (type, address) {
+/**
+ * @param {string} type list name: mail or rcpt
+ * @param {string} address an email address or domain
+ * @returns {boolean}
+ */
+export function addr_in_list(type, address) {
   if (!this.whitelist[type]) {
     this.logwarn(`List not defined: ${type}`)
     return false
@@ -605,7 +632,11 @@ exports.addr_in_list = function (type, address) {
   }
 }
 
-exports.ip_in_list = function (ip) {
+/**
+ * @param {string} ip
+ * @returns {boolean}
+ */
+export function ip_in_list(ip) {
   const ipobj = ipaddr.parse(ip)
 
   const list = this.whitelist.ip
@@ -621,8 +652,12 @@ exports.ip_in_list = function (ip) {
   return false
 }
 
-// Match patterns in the list against (end of) domain
-exports.domain_in_list = function (list_name, domain) {
+/**
+ * @param {string} list_name
+ * @param {string} domain
+ * @returns {boolean} a list entry matches the end of domain
+ */
+export function domain_in_list(list_name, domain) {
   const list = this.list[list_name]
 
   if (!list) {
@@ -638,9 +673,11 @@ exports.domain_in_list = function (list_name, domain) {
   return false
 }
 
-// Check for special rDNS cases
-// @return {type: 'dynamic'} if rnds is dynamic (hostid should be IP)
-exports.check_rdns_for_special_cases = function (domain) {
+/**
+ * @param {string} domain
+ * @returns {{ type: string, why: string } | false} the hostid should be the IP
+ */
+export function check_rdns_for_special_cases(domain) {
   // ptr for these is in fact dynamic
   if (this.domain_in_list('dyndom', domain))
     return {
