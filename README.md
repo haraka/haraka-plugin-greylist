@@ -45,7 +45,6 @@ The greylist algo is as following:
         - Allow. Promote record to _white_ status.
       - _white_?
         - Allow. Update record TS.
-- In special case, _data_ hook runs above algo for all recipients. If any matched, all inherit the action.
 
 ### DB schema
 

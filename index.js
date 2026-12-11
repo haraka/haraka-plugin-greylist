@@ -179,9 +179,6 @@ export async function hook_rcpt_ok(next, connection, rcpt) {
           stats: white_promo_rec,
           stage: 'rcpt',
         })
-        ctr.add(this, {
-          pass: 'whitelisted',
-        })
         this.invoke_outcome_cb(next, true)
       }
     } catch (err2) {
@@ -247,6 +244,7 @@ export async function process_tuple(connection, sender, rcpt) {
 // Checks if host is _white_. Updates stats if so.
 export async function check_and_update_white(connection) {
   const key = this.craft_white_key(connection)
+  if (!key) return false
 
   const record = await this.db_lookup(key)
 
@@ -257,7 +255,8 @@ export async function check_and_update_white(connection) {
       throw new Error('drunkard')
     }
 
-    return await this.update_white_record(key, record)
+    await this.update_white_record(key, record)
+    return record
   }
 
   return false
@@ -379,10 +378,12 @@ export function craft_grey_key(connection, from, to) {
 
 /**
  * @param {any} connection
- * @returns {string}
+ * @returns {string | null} null when the connection has no hostid
  */
 export function craft_white_key(connection) {
-  return `white:${encode_component(this.craft_hostid(connection))}`
+  const crafted_host_id = this.craft_hostid(connection)
+  if (!crafted_host_id) return null
+  return `white:${encode_component(crafted_host_id)}`
 }
 
 /**
@@ -467,24 +468,6 @@ export function craft_hostid(connection) {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-// Retrieve _grey_ record
-// not implemented
-export async function retrieve_grey(rcpt_key, sender_key) {
-  const multi = this.db.multi()
-
-  multi.hGetAll(rcpt_key)
-  multi.hGetAll(sender_key)
-
-  try {
-    const result = await multi.exec()
-    return result
-  } catch (err) {
-    this.lognotice(`DB error: ${util.inspect(err)}`)
-    err.what = 'db_error'
-    throw err
-  }
-}
-
 // Update or create _grey_ record
 export async function update_grey(key, create) {
   const multi = this.db.multi()
@@ -540,8 +523,8 @@ export async function promote_to_white(connection, grey_rec) {
 
   try {
     await this.db.hSet(white_key, white_rec)
-    const result = await this.db.expire(white_key, white_ttl)
-    return result
+    await this.db.expire(white_key, white_ttl)
+    return white_rec
   } catch (err) {
     this.lognotice(`DB error: ${util.inspect(err)}`)
     err.what = 'db_error'
@@ -655,7 +638,7 @@ export function ip_in_list(ip) {
 /**
  * @param {string} list_name
  * @param {string} domain
- * @returns {boolean} a list entry matches the end of domain
+ * @returns {boolean} domain is a list entry or a subdomain of one
  */
 export function domain_in_list(list_name, domain) {
   const list = this.list[list_name]
@@ -665,9 +648,10 @@ export function domain_in_list(list_name, domain) {
     return false
   }
 
+  const lc_domain = domain.toLowerCase()
   for (const element of list) {
-    if (domain.length - domain.lastIndexOf(element) == element.length)
-      return true
+    const entry = element.toLowerCase()
+    if (lc_domain === entry || lc_domain.endsWith(`.${entry}`)) return true
   }
 
   return false
