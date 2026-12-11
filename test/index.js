@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { after, beforeEach, describe, it } from 'node:test'
+import { after, afterEach, beforeEach, describe, it, mock } from 'node:test'
 
 import * as constants from '@haraka/constants'
+import * as net_utils from '@haraka/net-utils'
 import { makeConnection, makePlugin } from '@haraka/test-fixtures'
 import * as tlds from '@haraka/tld'
 import ipaddr from 'ipaddr.js'
+
+// DNS answers keyed by query name; any other name is NXDOMAIN
+const dnsAnswers = new Map()
+beforeEach(() => {
+  dnsAnswers.clear()
+  mock.method(net_utils.getDnsResolver(), 'resolve4', async (name) => {
+    if (dnsAnswers.has(name)) return dnsAnswers.get(name)
+    throw Object.assign(new Error(`queryA ENOTFOUND ${name}`), {
+      code: 'ENOTFOUND',
+    })
+  })
+})
+afterEach(() => mock.restoreAll())
 
 // A dedicated redis db keeps this file's keys away from sibling plugins'
 // test data; flushDb() before each test gives every case a clean slate.
@@ -208,16 +222,57 @@ describe('greylist', () => {
       assert.equal(plugin.should_skip_check(makeConn()), false)
     })
 
-    it('process_skip_rules matches dnswl.org and mailspike', () => {
-      const c = makeConn()
-      c.results.add({ name: 'dnswl.org' }, { pass: 'list.dnswl.org(1)' })
-      assert.equal(plugin.process_skip_rules(c), 'dnswl.org(MED)')
+    it('reverse_ip reverses IPv4 octets and IPv6 nibbles', () => {
+      assert.equal(plugin.reverse_ip('1.2.3.4'), '4.3.2.1')
+      assert.equal(plugin.reverse_ip('::ffff:1.2.3.4'), '4.3.2.1')
+      assert.equal(
+        plugin.reverse_ip('2001:db8::1'),
+        '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2',
+      )
+    })
 
-      const c2 = makeConn()
-      c2.results.add({ name: 'dnswl.org' }, { pass: 'wl.mailspike.net(18)' })
-      assert.equal(plugin.process_skip_rules(c2), 'mailspike(H2)')
+    it('process_skip_rules skips a host dnswl.org trusts', async () => {
+      dnsAnswers.set('4.3.2.1.list.dnswl.org', ['127.0.5.2'])
+      assert.equal(await plugin.process_skip_rules(makeConn()), 'dnswl.org')
+    })
 
-      assert.equal(plugin.process_skip_rules(makeConn()), '')
+    it('process_skip_rules ignores a dnswl.org entry without trust', async () => {
+      dnsAnswers.set('4.3.2.1.list.dnswl.org', ['127.0.5.0'])
+      assert.equal(await plugin.process_skip_rules(makeConn()), '')
+    })
+
+    it('process_skip_rules ignores a dnswl.org refusal', async () => {
+      dnsAnswers.set('4.3.2.1.list.dnswl.org', ['127.0.0.255'])
+      assert.equal(await plugin.process_skip_rules(makeConn()), '')
+    })
+
+    it('process_skip_rules checks mailspike only when enabled', async () => {
+      const saved = plugin.cfg.skip.mailspikewl
+      dnsAnswers.set('4.3.2.1.wl.mailspike.net', ['127.0.0.18'])
+      try {
+        plugin.cfg.skip.mailspikewl = false
+        assert.equal(await plugin.process_skip_rules(makeConn()), '')
+
+        plugin.cfg.skip.mailspikewl = true
+        assert.equal(await plugin.process_skip_rules(makeConn()), 'mailspike')
+        dnsAnswers.set('4.3.2.1.wl.mailspike.net', ['127.0.0.16'])
+        assert.equal(await plugin.process_skip_rules(makeConn()), '')
+      } finally {
+        plugin.cfg.skip.mailspikewl = saved
+      }
+    })
+
+    it('process_skip_rules looks nothing up when both are off', async () => {
+      const saved = { ...plugin.cfg.skip }
+      dnsAnswers.set('4.3.2.1.list.dnswl.org', ['127.0.5.3'])
+      plugin.cfg.skip.dnswlorg = false
+      plugin.cfg.skip.mailspikewl = false
+      try {
+        assert.equal(await plugin.process_skip_rules(makeConn()), '')
+        assert.equal(net_utils.getDnsResolver().resolve4.mock.callCount(), 0)
+      } finally {
+        Object.assign(plugin.cfg.skip, saved)
+      }
     })
 
     it('was_whitelisted_in_session reflects a prior pass', () => {
@@ -247,10 +302,12 @@ describe('greylist', () => {
     })
 
     it('records a requested skip when a skip rule matches', async () => {
+      dnsAnswers.set('4.3.2.1.list.dnswl.org', ['127.0.5.3'])
       const c = makeConn()
-      c.results.add({ name: 'dnswl.org' }, { pass: 'list.dnswl.org(1)' })
-      await run(c, 'x@y.com')
-      assert.ok(c.transaction.results.has(plugin, 'skip', /requested/))
+      assert.deepEqual(await run(c, 'x@y.com'), [])
+      assert.ok(
+        c.transaction.results.has(plugin, 'skip', 'requested(dnswl.org)'),
+      )
     })
 
     it('passes through with no whitelist match', async () => {

@@ -116,17 +116,24 @@ export function hook_mail(next, connection, params) {
       skip: 'config-whitelist(envelope)',
     })
   } else {
-    const why_skip = this.process_skip_rules(connection)
-
-    if (why_skip) {
-      this.loginfo(
-        connection,
-        `Requested to skip the GL because skip rule matched: ${why_skip}`,
-      )
-      connection.transaction.results.add(this, {
-        skip: `requested(${why_skip})`,
+    this.process_skip_rules(connection)
+      .catch((err) => {
+        connection.logerror(this, `skip rules: ${err.message}`)
+        return ''
       })
-    }
+      .then((why_skip) => {
+        if (why_skip && connection.transaction) {
+          this.loginfo(
+            connection,
+            `Requested to skip the GL because skip rule matched: ${why_skip}`,
+          )
+          connection.transaction.results.add(this, {
+            skip: `requested(${why_skip})`,
+          })
+        }
+        next()
+      })
+    return
   }
 
   next()
@@ -320,30 +327,61 @@ export function was_whitelisted_in_session(connection) {
   return connection.transaction.results.has(this, 'pass', 'whitelisted')
 }
 
+// dnswl.org trust level is the 4th octet of 127.0.x.y: 1 low, 2 medium, 3 high
+const DNSWL_TRUSTED = /^127\.0\.\d{1,3}\.[123]$/
+// mailspike reputation H2 to H5
+const MAILSPIKE_TRUSTED = /^127\.0\.0\.(1[7-9]|20)$/
+
+/**
+ * The DNS list query name for ip: reversed octets, or reversed nibbles for IPv6.
+ * @param {string} ip
+ * @returns {string}
+ */
+export function reverse_ip(ip) {
+  const addr = ipaddr.process(ip)
+  if (addr.kind() === 'ipv4') return addr.toByteArray().reverse().join('.')
+  return addr
+    .toByteArray()
+    .flatMap((b) => [b >> 4, b & 15])
+    .map((n) => n.toString(16))
+    .reverse()
+    .join('.')
+}
+
+/**
+ * @param {string} ip
+ * @param {string} zone
+ * @param {RegExp} trusted
+ * @returns {Promise<boolean>} ip is listed in zone with a trusted answer
+ */
+export async function listed(ip, zone, trusted) {
+  try {
+    const answers = await net_utils
+      .getDnsResolver()
+      .resolve4(`${reverse_ip(ip)}.${zone}`)
+    return answers.some((a) => trusted.test(a))
+  } catch {
+    // NXDOMAIN (unlisted) and lookup failures both leave greylisting on
+    return false
+  }
+}
+
 /**
  * @param {any} connection
- * @returns {string} the matched skip rule, or '' when none matched
+ * @returns {Promise<string>} the matched skip rule, or '' when none matched
  */
-export function process_skip_rules(connection) {
-  const cr = connection.results
-
+export async function process_skip_rules(connection) {
   const skip_cfg = this.cfg.skip
-  if (skip_cfg) {
-    if (
-      skip_cfg.dnswlorg &&
-      cr.has('dnswl.org', 'pass', /^list\.dnswl\.org\([123]\)$/)
-    ) {
-      return 'dnswl.org(MED)'
-    }
+  const ip = connection.remote.ip
+  if (!skip_cfg || !net.isIP(ip)) return ''
 
-    if (
-      skip_cfg.mailspikewl &&
-      cr.has('dnswl.org', 'pass', /^wl\.mailspike\.net\((1[7-9]|20)\)$/)
-    ) {
-      return 'mailspike(H2)'
-    }
-  }
-
+  const [dnswl, mailspike] = await Promise.all([
+    skip_cfg.dnswlorg && this.listed(ip, 'list.dnswl.org', DNSWL_TRUSTED),
+    skip_cfg.mailspikewl &&
+      this.listed(ip, 'wl.mailspike.net', MAILSPIKE_TRUSTED),
+  ])
+  if (dnswl) return 'dnswl.org'
+  if (mailspike) return 'mailspike'
   return ''
 }
 

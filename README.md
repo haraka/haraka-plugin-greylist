@@ -35,7 +35,8 @@ We define the following time periods:
 
 The greylist algo is as following:
 
-- Party connects. All FcrDNS & DNSWL checks are run by earlier plugins.
+- Party connects. FcrDNS checks are run by earlier plugins.
+- Party sends _MAIL FROM_. A sender trusted by a DNS allow list (see Skip rules) skips greylisting.
 - Party sends _recipient_
   - If not already whitelisted
     - Check _tuple_ color (compare current TS against record creation TS)
@@ -88,6 +89,15 @@ It's possible to whitelist hosts using the following section in greylist.ini con
 List of known dynamic hosts, to use the IP instead of the domain:
 
 - special_dynamic_domains Domain
+
+### Skip rules
+
+The `[skip]` section of greylist.ini skips greylisting for senders that a DNS allow list trusts. The plugin queries each enabled list itself, at MAIL FROM:
+
+- `dnswlorg` (default: true): listed on list.dnswl.org with trust level low, medium or high. Entries with no trust (127.0.x.0) are greylisted.
+- `mailspikewl` (default: false; true in the shipped greylist.ini): listed on wl.mailspike.net with reputation H2 to H5 (127.0.0.17 to 127.0.0.20).
+
+A lookup that fails leaves greylisting on.
 
 <!-- leave these buried at the bottom of the document -->
 

@@ -4,6 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.1.0] - 2026-12-11
+
+- fix: skip rules query dnswl.org and mailspike
+- chore: remove the committed dump.rdb
+
 ### [2.0.1] - 2026-12-11
 
 - fix(dyndom): match whole labels only
@@ -75,3 +80,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.2.1]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v1.2.1
 [2.0.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.0.0
 [2.0.1]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.0.1
+[2.1.0]: https://github.com/haraka/haraka-plugin-greylist/releases/tag/v2.1.0
